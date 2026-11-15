@@ -77,7 +77,10 @@ app.get("/art/:id", async (req, res) => {
     if (!img) {
       img = await db.readImage(Number(req.params.id), null, !!req.query.thumb);
       if (!img) return res.status(404).end();
-      if (req.query.thumb) artCache.set(key, img);
+      if (req.query.thumb) {
+        artCache.set(key, img);
+        if (artCache.size > 300) artCache.delete(artCache.keys().next().value); // old art piles up in the database
+      }
     }
     res.setHeader("Content-Type", req.query.thumb ? "image/jpeg" : img.mime);
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
@@ -92,18 +95,26 @@ app.get("/print-files/:token/:kind(interior|cover).pdf", async (req, res) => {
   try {
     const order = await orders.orderByToken(req.params.token);
     if (!order || !order.book_id) return res.status(404).end();
-    let files = printCache.get(order.files_token);
-    if (!files) {
+    // Lulu fetches the interior and the cover at about the same time. Both wait
+    // on one build (the promise is cached, not the result), so the files are never
+    // built twice at once.
+    let build = printCache.get(order.files_token);
+    if (!build) {
       const { rows } = await db.q(`SELECT * FROM books WHERE id=$1`, [order.book_id]);
       const b = rows[0];
       if (!b || orders.contentHash(b) !== order.content_hash) return res.status(410).send("This book changed after it was approved.");
-      const t = Date.now();
-      files = await buildPrintFiles({ story: STORIES[b.story], child: b.child, pages: b.pages, portrait: b.portrait_id, loadImage: (id) => db.imageData(id),
-        meta: { bookId: b.id, madeAt: b.finished_at }, cover: { width: Number(order.cover_w), height: Number(order.cover_h) } });
-      log.info({ event: "print.files", order: order.id, ms: Date.now() - t, interior: files.interior.length, cover: files.cover.length, pages: files.interiorPages }, "built print files");
-      printCache.set(order.files_token, files);
-      if (printCache.size > 4) printCache.delete(printCache.keys().next().value);
+      build = printCache.get(order.files_token); // another request may have started it meanwhile
+      if (!build) {
+        const t = Date.now();
+        build = buildPrintFiles({ story: STORIES[b.story], child: b.child, pages: b.pages, portrait: b.portrait_id, loadImage: (id) => db.imageData(id),
+          meta: { bookId: b.id, madeAt: b.finished_at }, cover: { width: Number(order.cover_w), height: Number(order.cover_h) } })
+          .then((files) => { log.info({ event: "print.files", order: order.id, ms: Date.now() - t, interior: files.interior.length, cover: files.cover.length, pages: files.interiorPages }, "built print files"); return files; });
+        build.catch(() => printCache.delete(order.files_token)); // a failed build is tried again next time
+        printCache.set(order.files_token, build);
+        if (printCache.size > 2) printCache.delete(printCache.keys().next().value);
+      }
     }
+    const files = await build;
     log.info({ event: "print.download", order: order.id, kind: req.params.kind, ua: req.get("user-agent") }, "print file fetched");
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `inline; filename="order-${order.id}-${req.params.kind}.pdf"`);
