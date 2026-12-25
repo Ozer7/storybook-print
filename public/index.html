@@ -460,7 +460,7 @@ details{margin-top:16px}summary{cursor:pointer;font-weight:700}
 .kpi span{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--soft)}
 .kpi b{font:700 30px/1.15 Fraunces,Georgia,serif}
 .kpi small{color:var(--soft);font-size:13.5px}
-#cbook{font:inherit;color:var(--ink);background:#fff;border:1px solid var(--edge);border-radius:10px;padding:9px 12px;max-width:100%}
+#cbook{font:inherit;color:var(--ink);background:#fff;border:1px solid var(--edge);border-radius:10px;padding:9px 12px;box-sizing:border-box;width:100%;max-width:440px;min-width:0}
 .trygrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:12px;margin-top:12px}
 .trygrid figure{margin:0}.trygrid img{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:4px;background:var(--edge)}
 .trygrid figcaption{font-size:13.5px;line-height:1.35;margin-top:5px;color:var(--soft)}.trygrid figcaption b{color:var(--ink)}
@@ -1469,7 +1469,7 @@ async function viewClass() {
         <div class="kpi"><span>Average cost to make</span><b>${d.books ? usd(d.avg) : "–"}</b><small>${d.books ? `in AI calls per book, over ${d.books} finished ${d.books === 1 ? "book" : "books"}` : "no finished books yet"}</small></div>
         <div class="kpi hero"><span>What you're charged</span><b>${money(d.price)}</b><small>per digital book</small></div>
       </div>
-      <div class="card"><h3>Tries per picture</h3>
+      <div class="card" style="min-width:0"><h3>Tries per picture</h3>
         <p style="margin-top:6px;color:var(--soft)">Every picture is checked after it's painted. One that doesn't pass is painted again, up to ${d.maxTries} times in all. If none passes, the best one is used.</p>
         ${done.length ? `<label for="cbook">Your book</label><select id="cbook">${done.map((b) => `<option value="${b.id}">${esc(b.title)}, starring ${esc(b.child.name)}</option>`).join("")}</select><div class="trygrid" id="tries"></div>`
           : `<p style="margin-top:12px">Make a book and its pictures will be listed here.</p>`}
