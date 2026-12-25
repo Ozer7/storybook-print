@@ -17,6 +17,12 @@ A 20-page picture book starring you, in under a minute, and a real printed copy 
 - **Owner's page** (`/#/admin`, `/api/admin/summary`): money in and out, cost per book, Lulu cost and margin per printed copy, every order and the latest books. The Admin link is in the header for everyone, and the page opens only with the password in `ADMIN_PASSWORD` (every three wrong tries pause that address for 10 seconds). Customers never see costs, margins or model names.
 - **Still there tomorrow**: images live in Postgres, and the PDF is rebuilt from them on request.
 
+## AI reviewer sign-in
+
+`/grader` takes the class key and signs the visitor in as a fixed test account, "AI Grader", with an ordinary customer's rights (`lib/grader.js`). The key is a server setting, `CLASS_KEY`. A wrong key gets an error and no sign-in. The account can't open the owner's page.
+
+Two things make testing possible without a card or a photo, and both are labelled on screen: free test credit (topped up to $60 at each sign-in) and a sample photo of a child who doesn't exist. Uploading a photo and adding money through Stripe's sandbox work as they do for everyone. The usual daily limits don't apply; a stop at 25 books a day only guards against a runaway script.
+
 ## Run it locally
 
 ```bash

@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { log, httpLog } from "./lib/log.js";
 import * as db from "./lib/db.js";
 import { setupAuth, requireUser, requireAdmin, isAdmin, adminLogin, adminPasswordSet, DEV_LOGIN } from "./lib/auth.js";
+import { graderPage, graderSignIn, samplePhoto, GRADER_BOOKS_PER_DAY } from "./lib/grader.js";
 import { STORIES, pageWords } from "./lib/stories.js";
 import { normalizePhoto, makeThumb, MOCK, BOOK_MODEL } from "./lib/images.js";
 import { CHECK_MODEL, PASS_SCORE } from "./lib/vision.js";
@@ -46,6 +47,8 @@ app.use(express.static("public", { index: "index.html", maxAge: 0, setHeaders: (
 app.get("/bible", (_req, res) => res.sendFile(path.resolve("public/bible.html")));
 app.get("/privacy", (_req, res) => res.sendFile(path.resolve("public/privacy.html")));
 app.get("/terms", (_req, res) => res.sendFile(path.resolve("public/terms.html")));
+
+graderPage(app);
 
 // The stories, for the page itself. Cover art comes straight from memory.
 app.get("/catalog.json", (_req, res) => {
@@ -126,6 +129,7 @@ app.get("/print-files/:token/:kind(interior|cover).pdf", async (req, res) => {
 // Signed-in.
 // ---------------------------------------------------------------------------
 setupAuth(app);
+graderSignIn(app);
 app.use(express.json({ limit: "64kb" }));
 // Signed-in only, except "who am I" and the admin pages (which have their own password).
 app.use(["/api", "/img"], (req, res, next) => (req.path === "/me" || req.path.startsWith("/admin") || req.path === "/costs" ? next() : requireUser(req, res, next)));
@@ -204,6 +208,12 @@ const bookOut = (b) => ({
   pages: (b.pages || []).map((p) => ({ n: p.n, url: `${p.shared ? "/art" : "/img"}/${p.image}`, text: p.text, place: p.place, score: p.score, attempts: p.attempts, kept: p.kept ?? keptOf(p), passed: p.score != null && p.score >= PASS_SCORE, ahead: !!p.ahead || !!p.shared, standIn: p.standIn })),
 });
 
+// The test account's sample photo (see lib/grader.js).
+app.get("/api/sample-photo", route(async (req) => {
+  if (!req.user.grader) throw httpError(404, "Not found.");
+  return { id: await samplePhoto() };
+}));
+
 app.get("/api/books", route(async (req) => ({ books: (await db.listBooks(req.user.id)).map(bookOut) })));
 
 // What a book costs to make, next to what we charge for it.
@@ -219,6 +229,7 @@ app.post("/api/books", upload.single("photo"), route(async (req) => {
     const { rows } = await db.q(`SELECT photo_id FROM books WHERE user_id=$1 AND photo_id IS NOT NULL ORDER BY id DESC LIMIT 1`, [req.user.id]);
     if (rows[0]) lastPhoto = await db.imageData(rows[0].photo_id);
   }
+  if (!req.file && !lastPhoto && req.body.samplePhoto && req.user.grader) lastPhoto = await db.imageData(await samplePhoto());
   if (!req.file && !lastPhoto) throw httpError(400, "Add a photo first.");
   const child = cleanChild(req.body, story);
   // Everything typed here gets printed, so it's checked before anything is charged.
@@ -229,9 +240,10 @@ app.post("/api/books", upload.single("photo"), route(async (req) => {
   }
   if (!verdict.ok) throw httpError(400, verdict.message, { field: verdict.field });
 
-  const counts = (await db.q(`SELECT count(*) FILTER (WHERE user_id=$1)::int AS mine, count(*)::int AS everyone FROM books WHERE created_at > now() - interval '24 hours'`, [req.user.id])).rows[0];
-  if (counts.mine >= BOOKS_PER_USER_PER_DAY) throw httpError(429, `That's ${BOOKS_PER_USER_PER_DAY} books today, the limit for one account. Try again tomorrow.`);
-  if (counts.everyone >= BOOKS_PER_DAY) throw httpError(429, "The site has made all its books for today. Try again tomorrow.");
+  const counts = (await db.q(`SELECT count(*) FILTER (WHERE user_id=$1)::int AS mine, count(*) FILTER (WHERE user_id NOT IN (SELECT id FROM users WHERE google_id=$2))::int AS everyone FROM books WHERE created_at > now() - interval '24 hours'`, [req.user.id, db.GRADER_ID])).rows[0];
+  const mineMax = req.user.grader ? GRADER_BOOKS_PER_DAY : BOOKS_PER_USER_PER_DAY;
+  if (counts.mine >= mineMax) throw httpError(429, `That's ${mineMax} books today, the limit for one account. Try again tomorrow.`);
+  if (counts.everyone >= BOOKS_PER_DAY && !req.user.grader) throw httpError(429, "The site has made all its books for today. Try again tomorrow.");
 
   const photo = lastPhoto || (await normalizePhoto(req.file.buffer));
   const book = await wallet.chargeForBook({ userId: req.user.id, story: story.key, storyTitle: story.title, child });

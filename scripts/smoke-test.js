@@ -13,7 +13,7 @@ const base = `http://localhost:${PORT}`;
 const fake = await startFakeStripe(STRIPE);
 const child = spawn("node", ["server.js"], {
   stdio: ["ignore", process.env.SMOKE_LOGS ? "inherit" : "ignore", "inherit"],
-  env: { ...process.env, PORT, MOCK_IMAGES: "1", MOCK_DELAY_MS: "150", MOCK_FAIL_PAGES: "5", DEV_LOGIN: "1", PGSSL: "0", STRIPE_SECRET_KEY: "sk_test_fake", STRIPE_API_HOST: "localhost", STRIPE_API_PORT: String(STRIPE), STRIPE_API_PROTOCOL: "http", SESSION_SECRET: "x", RENDER: "", ADMIN_PASSWORD: "letmein-test" },
+  env: { ...process.env, PORT, MOCK_IMAGES: "1", MOCK_DELAY_MS: "150", MOCK_FAIL_PAGES: "5", DEV_LOGIN: "1", PGSSL: "0", STRIPE_SECRET_KEY: "sk_test_fake", STRIPE_API_HOST: "localhost", STRIPE_API_PORT: String(STRIPE), STRIPE_API_PROTOCOL: "http", SESSION_SECRET: "x", RENDER: "", ADMIN_PASSWORD: "letmein-test", CLASS_KEY: "class-key-test", GRADER_BOOKS_PER_DAY: "2" },
 });
 const done = (code) => { child.kill(); fake.server.close(); process.exit(code); };
 process.on("uncaughtException", (e) => { console.error(e); done(1); });
@@ -197,5 +197,47 @@ assert.equal((await call(`/api/books/${globalThis.printedBook}/print`)).status, 
 assert.equal((await call("/api/costs")).status, 401, "costs are locked for another session");
 assert.equal((await call("/api/admin/summary")).status, 401, "the admin page is locked for another session");
 cookie = mine;
+
+// The AI reviewer's way in: /grader
+{
+  const signIn = (key) => call("/auth/grader", { method: "POST", body: new URLSearchParams({ key }) });
+  assert.equal((await J("/api/sample-photo")).status, 404, "ordinary accounts have no sample photo");
+  cookie = "";
+  const gate = await call("/grader"); assert.equal(gate.status, 200);
+  const html = await gate.text(); assert.ok(!html.includes("class-key-test"), "the key isn't in the page");
+  assert.ok(/<button>Sign in<\/button>/.test(html));
+  const wrong = await signIn("nope"); assert.equal(wrong.status, 401); assert.match(await wrong.text(), /isn't right/);
+  assert.equal((await signIn("")).status, 401);
+  assert.equal((await J("/api/me")).body.user, null, "a wrong key signs nobody in");
+  // Unlock the owner's pages first, then sign in: they must be locked again.
+  assert.equal((await J("/api/admin/login", { method: "POST", json: { password: "letmein-test" } })).status, 200);
+  const right = await signIn("class-key-test"); assert.equal(right.status, 303); assert.equal(right.headers.get("location"), "/");
+  const who = (await J("/api/me")).body;
+  assert.equal(who.user.name, "AI Grader"); assert.equal(who.balance, 6000);
+  assert.equal((await J("/api/admin/summary")).status, 401, "no owner's pages");
+  assert.equal((await J("/api/admin/login", { method: "POST", json: { password: "letmein-test" } })).status, 403, "not even with the password");
+  assert.ok((await J("/api/sample-photo")).body.id);
+  let id;
+  for (const n of [1, 2]) {
+    const f = new FormData(); f.append("story", "red"); f.append("name", "Maya"); f.append("samplePhoto", "1");
+    const r = await J("/api/books", { method: "POST", body: f }); assert.equal(r.status, 200, JSON.stringify(r.body)); id = r.body.id;
+  }
+  const f = new FormData(); f.append("story", "red"); f.append("name", "Maya"); f.append("samplePhoto", "1");
+  assert.equal((await J("/api/books", { method: "POST", body: f })).status, 429, "the runaway stop works");
+  let b; for (let i = 0; i < 200; i++) { b = (await J(`/api/books/${id}`)).body.book; if (b.status !== "running") break; await new Promise((r) => setTimeout(r, 200)); }
+  assert.equal(b.status, "done", b.error);
+  assert.equal((await call(`/api/books/${id}/pdf`)).status, 200);
+  assert.equal((await J(`/api/books/${id}/approve`, { method: "POST", json: {} })).status, 200);
+  const address = { name: "AI Grader", street1: "120 Broadway", city: "New York", state: "NY", zip: "10271", phone: "212 555 0100" };
+  const q = await J(`/api/books/${id}/quote`, { method: "POST", json: { address } }); assert.equal(q.status, 200);
+  assert.equal(q.body.margin, undefined, "no costs shown");
+  const o = await J(`/api/books/${id}/orders`, { method: "POST", json: { address, price: q.body.price } });
+  assert.equal(o.status, 200, JSON.stringify(o.body)); assert.equal(o.body.status, "sent");
+  assert.equal((await J("/auth/logout", { method: "POST", json: {} })).status, 200);
+  await signIn("class-key-test");
+  const again = (await J("/api/me")).body; assert.equal(again.user.id, who.user.id, "the same account every time"); assert.equal(again.balance, 6000, "topped back up");
+  assert.ok((await J("/api/wallet")).body.ledger.some((l) => l.kind === "test_credit"));
+  console.log("grader ok");
+}
 console.log("all ok");
 done(0);

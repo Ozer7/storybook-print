@@ -831,12 +831,14 @@ function viewNew(key) {
         </label>
         <p class="note" style="max-width:26ch">A clear, bright photo of one face looking at the camera works best.</p>
         <p id="lastrow"></p>
+        ${me.user.grader ? `<p id="samplerow"><button type="button" class="linkish" id="usesample">Use a sample photo</button> <span class="note">(test account only)</span></p>` : ""}
       </div>
       <div class="rightp">
         <div class="titleline">${esc(s.title)},<br>starring <em id="starname">you</em></div>
         <label for="name">First name</label>
         <input id="name" name="name" type="text" maxlength="40" required autocomplete="off">
         <input type="hidden" id="same" name="samePhoto" value="">
+        <input type="hidden" id="sample" name="samplePhoto" value="">
         <label>Is your star a boy or a girl?</label>
         <div class="seg" role="radiogroup" aria-label="Is your star a boy or a girl?">
           ${[["he", "Boy"], ["she", "Girl"]].map(([v, l]) => `<label><input type="radio" name="pronoun" value="${v}" ${v === s.pronoun ? "checked" : ""}>${l}</label>`).join("")}
@@ -871,7 +873,7 @@ function viewNew(key) {
   const setPhoto = (src) => { const ph = $("#ph"); ph.src = src; ph.hidden = false; $("#ovaltext").hidden = true; };
   $("#photo").addEventListener("change", (e) => {
     const f = e.target.files[0];
-    if (f) { setPhoto(URL.createObjectURL(f)); $("#same").value = ""; $("#lastrow").textContent = ""; }
+    if (f) { setPhoto(URL.createObjectURL(f)); $("#same").value = $("#sample").value = ""; $("#lastrow").textContent = ""; }
   });
   const drop = $("#drop");
   ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
@@ -882,8 +884,18 @@ function viewNew(key) {
     const last = books.find((b) => b.photo);
     if (!last || !$("#f") || $("#photo").files[0]) return;
     $("#lastrow").innerHTML = `<button type="button" class="linkish" id="uselast">Use my last photo</button>`;
-    $("#uselast").onclick = () => { setPhoto(`/img/${last.photo}?thumb=1`); $("#same").value = "1"; $("#photo").required = false; $("#lastrow").textContent = "Using your last photo."; };
+    $("#uselast").onclick = () => { setPhoto(`/img/${last.photo}?thumb=1`); $("#same").value = "1"; $("#sample").value = ""; $("#photo").required = false; $("#lastrow").textContent = "Using your last photo."; };
   }).catch(() => {});
+  $("#usesample")?.addEventListener("click", async (e) => {
+    const b = e.target; b.disabled = true; b.textContent = "Getting the sample photo…";
+    try {
+      const { id } = await api("/api/sample-photo");
+      if (!$("#sample")) return;
+      setPhoto(`/art/${id}?thumb=1`); $("#photo").value = ""; $("#photo").required = false; $("#same").value = ""; $("#sample").value = "1";
+      b.textContent = "Using the sample photo";
+    } catch { b.textContent = "Couldn't get the sample photo. Try again"; }
+    b.disabled = false;
+  });
   $("#f").addEventListener("submit", async (e) => {
     e.preventDefault();
     const go = $("#go"); if (!go) return;
@@ -1224,7 +1236,7 @@ async function viewMoney(flash) {
   try {
     const [w, { orders }] = await Promise.all([api("/api/wallet"), api("/api/orders").catch(() => ({ orders: [] }))]);
     me.balance = w.balance; drawTop();
-    const kindLabel = { deposit: "Added", book: "Book", book_refund: "Book not charged", refund: "Refund", refund_reversed: "Refund reversed", print: "Printed copy", print_refund: "Printed copy refunded" };
+    const kindLabel = { deposit: "Added", test_credit: "Test credit", book: "Book", book_refund: "Book not charged", refund: "Refund", refund_reversed: "Refund reversed", print: "Printed copy", print_refund: "Printed copy refunded" };
     const books = Math.floor(w.balance / w.bookCents);
     const refundable = w.payments.filter((p) => Math.min(p.cents - p.refunded, w.balance) >= 50);
     const tabs = [["activity", "Activity"], ["prints", `Printed copies${orders.length ? ` <em>${orders.length}</em>` : ""}`], ["refunds", "Refunds"]];
