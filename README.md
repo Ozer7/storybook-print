@@ -23,6 +23,10 @@ A 20-page picture book starring you, in under a minute, and a real printed copy 
 
 Two things make testing possible without a card or a photo, and both are labelled on screen: free test credit (topped up to $60 at each sign-in) and a sample photo of a child who doesn't exist. Uploading a photo and adding money through Stripe's sandbox work as they do for everyone. The usual daily limits don't apply; a stop at 25 books a day only guards against a runaway script.
 
+## Class project details
+
+The assignment asks the site to show the average cost per book next to the $0.99, and the number of tries for each picture. Both are on `/#/class`, linked as "Class project details" at the bottom of every page. Anyone signed in can open it. The rest of the costs stay on the owner's page.
+
 ## Run it locally
 
 ```bash

@@ -460,6 +460,10 @@ details{margin-top:16px}summary{cursor:pointer;font-weight:700}
 .kpi span{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--soft)}
 .kpi b{font:700 30px/1.15 Fraunces,Georgia,serif}
 .kpi small{color:var(--soft);font-size:13.5px}
+#cbook{font:inherit;color:var(--ink);background:#fff;border:1px solid var(--edge);border-radius:10px;padding:9px 12px;max-width:100%}
+.trygrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:12px;margin-top:12px}
+.trygrid figure{margin:0}.trygrid img{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:4px;background:var(--edge)}
+.trygrid figcaption{font-size:13.5px;line-height:1.35;margin-top:5px;color:var(--soft)}.trygrid figcaption b{color:var(--ink)}
 .kpi.hero{background:linear-gradient(160deg,#fff3cf,#f6d77d)}
 .cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .card{background:var(--paper);color:var(--ink);border-radius:14px;padding:18px 20px;box-shadow:0 10px 24px rgba(0,0,0,.28)}
@@ -544,7 +548,7 @@ code{font-size:13px;background:#f1e8d3;border-radius:5px;padding:1px 5px}
 <div class="wrap">
   <header id="top"><a class="logo" href="#/"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#e8b23a" d="M12 6C9.5 4.2 6 3.8 2.5 4.5v14c3.500-.700 7-.300 9.500 1.500 2.500-1.800 6-2.200 9.500-1.500v-14C18 3.800 14.500 4.200 12 6z"/><path stroke="#6b4e0d" stroke-width="1.300" d="M12 6v14"/></svg>Storybook</a><span id="who"></span></header>
   <main id="app"></main>
-  <footer><div class="fbrand"><b>Storybook</b><p>© 2026 Bluebid Books · Printed on demand in the USA</p></div><nav><a href="/#/">Books</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav></footer>
+  <footer><div class="fbrand"><b>Storybook</b><p>© 2026 Bluebid Books · Printed on demand in the USA</p></div><nav><a href="/#/">Books</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/#/class">Class project details</a></nav></footer>
 </div>
 <script>
 const $ = (s, el = document) => el.querySelector(s);
@@ -1449,6 +1453,39 @@ async function viewPrint(id) {
   }
 }
 
+// Two things the class assignment asks the site to show, kept off the customer's path:
+// what a book costs to make next to its price, and how many tries each picture took.
+async function viewClass() {
+  setSky(catalog?.stories[0]?.world, true);
+  const head = `<div class="dashhead"><div><h2>Class project details</h2><p class="note">Storybook is a class project. The assignment asks the site to show these two things.</p></div></div>`;
+  if (!me?.user) { app.innerHTML = `<div class="dash">${head}<div class="card"><p style="margin-bottom:12px">Sign in to see them.</p><a class="btn" href="/auth/google">Sign in</a></div></div>`; return; }
+  app.innerHTML = `<p class="note">Loading…</p>`;
+  try {
+    const [d, { books }] = await Promise.all([api("/api/class-details"), api("/api/books")]);
+    const done = books.filter((b) => b.status === "done");
+    const usd = (n) => `$${n.toFixed(2)}`;
+    app.innerHTML = `<div class="dash">${head}
+      <div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
+        <div class="kpi"><span>Average cost to make</span><b>${d.books ? usd(d.avg) : "–"}</b><small>${d.books ? `in AI calls per book, over ${d.books} finished ${d.books === 1 ? "book" : "books"}` : "no finished books yet"}</small></div>
+        <div class="kpi hero"><span>What you're charged</span><b>${money(d.price)}</b><small>per digital book</small></div>
+      </div>
+      <div class="card"><h3>Tries per picture</h3>
+        <p style="margin-top:6px;color:var(--soft)">Every picture is checked after it's painted. One that doesn't pass is painted again, up to ${d.maxTries} times in all. If none passes, the best one is used.</p>
+        ${done.length ? `<label for="cbook">Your book</label><select id="cbook">${done.map((b) => `<option value="${b.id}">${esc(b.title)}, starring ${esc(b.child.name)}</option>`).join("")}</select><div class="trygrid" id="tries"></div>`
+          : `<p style="margin-top:12px">Make a book and its pictures will be listed here.</p>`}
+      </div></div>`;
+    const draw = () => {
+      const b = done.find((x) => x.id === +$("#cbook").value);
+      $("#tries").innerHTML = b.pages.map((p) => {
+        const n = p.attempts.filter((a) => !a.skipped).length;
+        const more = p.ahead ? "painted ahead, no hero" : p.passed ? (n > 1 && p.kept ? `try ${p.kept} used` : "") : p.score == null ? "" : `none passed, try ${p.kept} used`;
+        return `<figure><img src="${p.url}?thumb=1" alt="Page ${p.n}" loading="lazy"><figcaption><b>Page ${p.n}: ${n} ${n === 1 ? "try" : "tries"}</b>${more ? `<br>${more}` : ""}</figcaption></figure>`;
+      }).join("");
+    };
+    if (done.length) { $("#cbook").onchange = draw; draw(); }
+  } catch (e) { app.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+
 // The owner's page: money in and out, what books and printed copies cost, every order.
 const ICON = {
   lock: '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>',
@@ -1568,12 +1605,13 @@ function route() {
   const [, a, b] = location.hash.split("/");
   window.scrollTo(0, 0);
   // Signed-in pages wait for the sign-in check, so a link opened right after signing in lands where it should.
-  if (me === undefined && ["new", "book", "money", "print"].includes(a)) { app.innerHTML = `<p class="note">Loading…</p>`; return; }
+  if (me === undefined && ["new", "book", "money", "print", "class"].includes(a)) { app.innerHTML = `<p class="note">Loading…</p>`; return; }
   if (a === "new") return viewNew(b);
   if (a === "book") return viewBook(+b);
   if (a === "money") return viewMoney();
   if (a === "print") return viewPrint(+b);
   if (a === "admin") return viewAdmin();
+  if (a === "class") return viewClass();
   viewHome();
 }
 addEventListener("hashchange", () => swap(route));

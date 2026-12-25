@@ -219,6 +219,13 @@ app.get("/api/books", route(async (req) => ({ books: (await db.listBooks(req.use
 // What a book costs to make, next to what we charge for it.
 app.get("/api/costs", requireAdmin, route(async (req) => ({ price: wallet.BOOK_CENTS / 100, pricesChecked: PRICES_CHECKED, models: { pages: BOOK_MODEL, checks: CHECK_MODEL }, ...(await db.costSummary(req.user.id)) })));
 
+// For the "Class project details" page: the two figures the assignment asks the site to show.
+// Anyone signed in may see them. The rest of the money stays on the owner's page.
+app.get("/api/class-details", route(async () => {
+  const c = await db.costSummary(null);
+  return { price: wallet.BOOK_CENTS, books: c.books, avg: c.avg, maxTries: 3 };
+}));
+
 app.post("/api/books", upload.single("photo"), route(async (req) => {
   const story = STORIES[req.body.story];
   if (!story) throw httpError(400, "Pick a story.");

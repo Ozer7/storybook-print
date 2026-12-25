@@ -39,6 +39,7 @@ console.log("art ok");
 
 // signed out
 assert.equal((await J("/api/books")).status, 401);
+assert.equal((await J("/api/class-details")).status, 401);
 await call(`/auth/dev?u=${RUN}`);
 assert.ok((await J("/api/me")).body.user);
 
@@ -217,6 +218,8 @@ cookie = mine;
   assert.equal((await J("/api/admin/summary")).status, 401, "no owner's pages");
   assert.equal((await J("/api/admin/login", { method: "POST", json: { password: "letmein-test" } })).status, 403, "not even with the password");
   assert.ok((await J("/api/sample-photo")).body.id);
+  const cd = (await J("/api/class-details")).body;
+  assert.ok(cd.avg > 0 && cd.price === 99); assert.deepEqual(Object.keys(cd).sort(), ["avg", "books", "maxTries", "price"], "only the two figures, no margins or models");
   { // yesterday's runs shouldn't count against today's limit
     const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect();
     await c.query(`UPDATE books SET created_at = created_at - interval '2 days' WHERE user_id=$1`, [who.user.id]); await c.end();
