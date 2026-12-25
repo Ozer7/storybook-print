@@ -217,6 +217,10 @@ cookie = mine;
   assert.equal((await J("/api/admin/summary")).status, 401, "no owner's pages");
   assert.equal((await J("/api/admin/login", { method: "POST", json: { password: "letmein-test" } })).status, 403, "not even with the password");
   assert.ok((await J("/api/sample-photo")).body.id);
+  { // yesterday's runs shouldn't count against today's limit
+    const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect();
+    await c.query(`UPDATE books SET created_at = created_at - interval '2 days' WHERE user_id=$1`, [who.user.id]); await c.end();
+  }
   let id;
   for (const n of [1, 2]) {
     const f = new FormData(); f.append("story", "red"); f.append("name", "Maya"); f.append("samplePhoto", "1");
